@@ -1,3 +1,4 @@
+import { cardanoReply, parseCardano } from "@/lib/cardano/invoices";
 import { type Chain, chainLabel } from "@/lib/chains";
 import { MAX_CODE_ATTEMPTS } from "@/lib/codes";
 import { saveContact } from "@/lib/contacts";
@@ -225,6 +226,9 @@ async function answerPrompt(
 }
 
 async function runCommand(deps: BotDeps, user: User, body: string, reply: (b: string) => Promise<void>): Promise<void> {
+  // Cardano invoices have their own words (an addr_test1 address, "on cardano"), read before the model.
+  const cardano = parseCardano(body);
+  if (cardano) return reply(await cardanoReply(deps, user, cardano));
   const turn = await interpret(body, deps.llm, await recentHistory(deps.db, user.phone));
   const cmd = turn.command;
   switch (cmd.kind) {

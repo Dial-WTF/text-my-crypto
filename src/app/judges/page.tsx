@@ -119,6 +119,10 @@ export default async function JudgesPage() {
               <a href="/agents">Agents</a>: the MCP server, keys and tools.
             </li>
             <li>
+              <a href="/cardano">Cardano invoices</a>: bill anyone on Cardano preprod by text, paid through an Aiken
+              validator. Added after the submission deadline.
+            </li>
+            <li>
               <a href={s.source}>Source on GitHub</a> (AGPL-3.0).
             </li>
           </ul>

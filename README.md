@@ -67,6 +67,24 @@ Production settles on the chains in `CHAINS` in `wrangler.jsonc`: `solana,tempo,
 
 `claim` pays the recipient only when the operator's attestor signs, which it does after the recipient enters the code texted to their phone. After expiry, `refund` can be sent by anyone and only pays the sender, so a refund does not need Dial to be up. The program is upgradeable on devnet during the hackathon. The upgrade key is a single keypair held by the project owner, outside git. Before mainnet it moves to a multisig or the program is made immutable. Details, instructions and the deployed binary hash: [solana/README.md](solana/README.md).
 
+## Cardano invoices
+
+Cardano works differently from the chains above: Dial holds no Cardano keys or funds. The [SPAWN runner](https://github.com/Dial-WTF/cardano-invoicing) at [dialup.cash](https://dialup.cash) does the Cardano work on **preprod**, and the operator talks to it as a partner.
+
+```
+you: cardano addr_test1…
+op:  Saved: Cardano invoices pay addr_test1vqqq…tkmq.
+you: invoice @sam 20 for logo on cardano
+op:  Cardano invoice for 20 test INVOICE (logo) is ready. I texted Sam the link. https://dialup.cash/pay/…
+op:  Sam paid your Cardano invoice for 20 test INVOICE (logo). It's in your wallet.
+```
+
+- The operator signs each invoice's terms with its own Ed25519 issuer key (`CARDANO_ISSUER_SEED`) and sends them to the runner's partner API. The runner accepts invoices only from issuer keys on its partner allowlist, with limits per partner.
+- The runner binds the terms to a parameterised Aiken validator (Plutus V3). The payer locks the payment from their own wallet and the validator releases it only to the member's saved address before expiry (7 days), or refunds the payer after.
+- The runner is the indexer. It posts each state change to `/api/cardano/webhook`, signed with `CARDANO_WEBHOOK_SECRET` (`x-spawn-signature`). The operator keeps a copy in `cardano_invoices` and texts the member when an invoice is paid, refunded or expires. Nothing here polls the runner or the chain.
+- Amounts are whole test INVOICE tokens, not dollars. Invoices are open (any preprod wallet can pay); a payer on Dial gets the link by text.
+- The runner client is vendored at `src/lib/cardano/vendor/spawn-client.ts`. Source: `src/lib/cardano/`, page: [/cardano](https://dialoperator.cc/cardano).
+
 ## Architecture
 
 ```mermaid

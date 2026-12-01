@@ -75,6 +75,23 @@ const schema = z.object({
     .string()
     .regex(/^0x[0-9a-fA-F]{64}$/)
     .optional(),
+  /** The SPAWN runner that runs Cardano invoices (preprod). */
+  CARDANO_RUNNER_URL: z.url().default("https://dialup.cash"),
+  /**
+   * Hex 32-byte Ed25519 seed of Dial's own invoice issuer key. The runner accepts invoices this key signs
+   * (its partner allowlist names the public key). Cardano invoices are off when unset.
+   */
+  CARDANO_ISSUER_SEED: z
+    .string()
+    .regex(/^[0-9a-fA-F]{64}$/)
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
+  /** Shared secret the runner signs its webhooks with (x-spawn-signature). The webhook refuses everything when unset. */
+  CARDANO_WEBHOOK_SECRET: z
+    .string()
+    .min(32)
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
   AI_GATEWAY_API_KEY: z.string().min(1).optional(),
   DIAL_OPERATOR_MODEL: z.string().default("anthropic/claude-haiku-5.5"),
   /** Workers AI model, used whenever the "ai" binding exists. Needs JSON mode (structured output). */

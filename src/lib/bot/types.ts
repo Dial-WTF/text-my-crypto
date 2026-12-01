@@ -1,3 +1,4 @@
+import type { CardanoInvoicer } from "@/lib/cardano/invoices";
 import type { Chain } from "@/lib/chains";
 import type { Network } from "@/lib/settlement/registry";
 import type { Db } from "@/lib/db/client";
@@ -29,4 +30,6 @@ export type BotDeps = {
    * Enabled adapters carry the same modules as their `names` capability.
    */
   names?: Partial<Record<Chain, NameService>>;
+  /** Cardano invoices through the SPAWN runner. Unset: they're off and the operator says so. */
+  cardano?: CardanoInvoicer;
 };
