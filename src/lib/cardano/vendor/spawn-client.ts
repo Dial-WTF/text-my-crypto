@@ -1,7 +1,7 @@
 /**
  * spawn-client: the shared SPAWN invoice library.
  *
- *   SDK version:              2.0.0
+ *   SDK version:              2.1.0
  *   Runner contract version:  spawn-partner/2
  *   Envelope profile:         dial-spore-m2/0
  *   Source:                   Dial-WTF/cardano-invoicing, runner/sdk/spawn-client.ts
@@ -19,7 +19,7 @@
  * newer commit and update the sha.
  */
 
-export const SPAWN_SDK_VERSION = "2.0.0";
+export const SPAWN_SDK_VERSION = "2.1.0";
 export const SPAWN_CONTRACT_VERSION = "spawn-partner/2";
 export const PROFILE = "dial-spore-m2/0";
 
@@ -322,6 +322,7 @@ export interface InvoicePayload {
   /** Absent only for the open program, where anyone may pay. */
   payer?: string;
   beneficiary: string;
+  /** ADA: policyId "" and assetNameHex "", quantity in lovelace, depositLovelace "0". Token: quantity of the token plus depositLovelace beside it. */
   amount: { policyId: string; assetNameHex: string; quantity: string; depositLovelace: string };
   expiresAtMs: string;
   program: { id: ProgramId; artifactDigest: string; admin: string };
@@ -369,9 +370,9 @@ export interface ProgramPin {
 }
 
 export const PROGRAMS: readonly ProgramPin[] = [
-  { id: "dial.cardano.invoice/v1", artifactDigest: "9ddb3839d65fa16184bd3273819128c88ad5b9a957414524f8e713ed3353eee9", condition: "none", payerBinding: "parameter" },
-  { id: "dial.cardano.invoice-milestone/v1", artifactDigest: "3547acd02cb001ab1bdd561e9deaa5ba7fbdb03d8f518f1c0fc31d5955fd187e", condition: "milestone_approval", payerBinding: "parameter" },
-  { id: "dial.cardano.invoice-open/v1", artifactDigest: "90771b5e37a56406d6c085edb7bd1d038706d17950019b55fab72eda605ca55f", condition: "none", payerBinding: "datum" },
+  { id: "dial.cardano.invoice/v1", artifactDigest: "a9b19f36440ebfe07a259a538a7303133dff03863cf81e21ee54a7dbfa9e7e91", condition: "none", payerBinding: "parameter" },
+  { id: "dial.cardano.invoice-milestone/v1", artifactDigest: "af1ee829143125b898c324574dfb7037e1c7ca13355d5fd37c1ee03196b1cb3d", condition: "milestone_approval", payerBinding: "parameter" },
+  { id: "dial.cardano.invoice-open/v1", artifactDigest: "858ff5bb1c7c474dac3aaed91afbead6b529a44e2c355a67ed5b1cdf7bb255ed", condition: "none", payerBinding: "datum" },
 ];
 
 export const programPin = (id: string): ProgramPin | undefined => PROGRAMS.find((p) => p.id === id);
@@ -387,6 +388,42 @@ export const OPEN_FIXTURE_UNIT = nativeScriptHash("820180") + INVOICE_ASSET_NAME
 export function fixtureUnitForPayer(payer: string): string | undefined {
   const vkh = paymentKeyHashOf(payer);
   return vkh ? nativeScriptHash("8200581c" + vkh) + INVOICE_ASSET_NAME_HEX : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Payment asset
+// ---------------------------------------------------------------------------
+
+/** `asset` for ADA (quantity in lovelace). */
+export const LOVELACE = "lovelace";
+/** `asset` for this invoice's Preprod INVOICE test token (the payer's, or the open fixture). */
+export const FIXTURE_ASSET = "fixture";
+/** Smallest ADA invoice, in lovelace (min-UTxO for the funding and payment outputs). */
+export const MIN_ADA_INVOICE_LOVELACE = 2_000_000n;
+/** Largest ADA invoice drafts accept, in lovelace (1 billion ADA). */
+export const MAX_ADA_INVOICE_LOVELACE = 1_000_000_000_000_000n;
+/** Lovelace locked beside a token payment. */
+export const TOKEN_DEPOSIT_LOVELACE = "2000000";
+const TOKEN_UNIT_RE = /^[0-9a-f]{56}(?:[0-9a-f]{2}){0,32}$/;
+
+/** The signed `amount` for a payment, with the same rules as the runner. */
+export function paymentAmount(asset: string, quantity: string, payer: string | undefined): InvoicePayload["amount"] {
+  if (asset === LOVELACE) {
+    if (!/^[1-9][0-9]*$/.test(quantity)) bad("bad_request", "an ADA amount is a whole number of lovelace");
+    const q = BigInt(quantity);
+    if (q < MIN_ADA_INVOICE_LOVELACE) bad("bad_request", `an ADA invoice must be at least ${MIN_ADA_INVOICE_LOVELACE} lovelace (2 ADA)`);
+    if (q > MAX_ADA_INVOICE_LOVELACE) bad("bad_request", "an ADA invoice must be at most 1 billion ADA");
+    return { policyId: "", assetNameHex: "", quantity, depositLovelace: "0" };
+  }
+  if (!/^[1-9][0-9]{0,18}$/.test(quantity) || BigInt(quantity) > 2n ** 63n - 1n) bad("bad_request", "a token amount must be a whole number of at least 1");
+  let unit: string;
+  if (asset === FIXTURE_ASSET) {
+    unit = payer === undefined ? OPEN_FIXTURE_UNIT : (fixtureUnitForPayer(payer) ?? bad("bad_request", "payer must be a Preprod key address (addr_test1…)"));
+  } else {
+    if (!TOKEN_UNIT_RE.test(asset)) bad("bad_request", 'asset must be "lovelace", "fixture" or a token unit (policy id + asset name hex)');
+    unit = asset;
+  }
+  return { policyId: unit.slice(0, 56), assetNameHex: unit.slice(56), quantity, depositLovelace: TOKEN_DEPOSIT_LOVELACE };
 }
 
 // ---------------------------------------------------------------------------
@@ -419,7 +456,9 @@ export interface DraftInvoiceInput {
   payer?: string;
   /** 1-64 of [A-Za-z0-9._:-]. Partners use their externalRef. */
   invoiceId: string;
-  /** Whole number "1".."9999999". */
+  /** "lovelace" (ADA), "fixture" (default: the Preprod INVOICE test token) or a token unit (policy id + asset name hex). */
+  asset?: string;
+  /** Lovelace for ADA (at least 2000000), otherwise whole tokens. */
   quantity: string;
   /** Absolute expiry (unix ms). */
   expiresAtMs: number;
@@ -439,7 +478,6 @@ export interface DraftInvoiceInput {
 export function draftInvoicePayload(t: DraftInvoiceInput): InvoicePayload {
   if (!isHex(t.issuerPublicHex, 32)) bad("bad_request", "issuer public key must be 32 bytes of lowercase hex");
   if (!INVOICE_ID_RE.test(t.invoiceId)) bad("bad_request", "invoiceId (externalRef) must be 1-64 letters, digits or . _ : -");
-  if (!/^[0-9]{1,7}$/.test(t.quantity) || /^0+$/.test(t.quantity)) bad("bad_request", "quantity must be a whole number from 1 to 9999999");
   if (!Number.isSafeInteger(t.expiresAtMs) || t.expiresAtMs <= 0) bad("bad_request", "expiresAtMs must be a unix time in ms");
   const memo = t.memo?.trim() || undefined;
   if (memo !== undefined && !PRINTABLE_MEMO(memo)) bad("bad_request", "memo must be at most 140 printable characters");
@@ -449,14 +487,11 @@ export function draftInvoicePayload(t: DraftInvoiceInput): InvoicePayload {
   const open = payer === undefined;
   if (open && condition.type === "milestone_approval") bad("bad_request", "milestone invoices need a named payer");
   if (condition.type === "milestone_approval" && !isHex(condition.approver, 28)) bad("bad_request", "milestone approver must be a 28-byte key hash (hex)");
-  let unit: string;
-  if (open) {
-    unit = OPEN_FIXTURE_UNIT;
-  } else {
+  if (!open) {
     const payerVkh = paymentKeyHashOf(payer) ?? bad("bad_request", "payer must be a Preprod key address (addr_test1…)");
     if (payerVkh === beneficiaryVkh) bad("bad_request", "the payer must be a different wallet from the one receiving the payment");
-    unit = fixtureUnitForPayer(payer)!;
   }
+  const amount = paymentAmount(t.asset ?? FIXTURE_ASSET, t.quantity, payer);
   const programId: ProgramId = open ? "dial.cardano.invoice-open/v1" : condition.type === "milestone_approval" ? "dial.cardano.invoice-milestone/v1" : "dial.cardano.invoice/v1";
   const program = programPin(programId)!;
   const nonce = t.nonceHex ?? bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
@@ -469,7 +504,7 @@ export function draftInvoicePayload(t: DraftInvoiceInput): InvoicePayload {
     invoice: { id: t.invoiceId, revision: "1", nonce },
     ...(open ? {} : { payer }),
     beneficiary: t.beneficiary.trim(),
-    amount: { policyId: unit.slice(0, 56), assetNameHex: unit.slice(56), quantity: String(Number(t.quantity)), depositLovelace: "2000000" },
+    amount,
     expiresAtMs: String(t.expiresAtMs),
     program: { id: program.id, artifactDigest: program.artifactDigest, admin: keyHashOf(t.issuerPublicHex) },
     condition: condition.type === "milestone_approval" ? { type: "milestone_approval", approver: condition.approver } : { type: "none" },
@@ -623,15 +658,20 @@ export async function verifyEnvelope(input: unknown, opts: VerifyOptions = {}): 
   if (payerVkh !== undefined && payerVkh === beneficiaryVkh) bad("invalid_envelope", "payer and beneficiary must be different parties");
 
   const amt = obj(p.amount, ["policyId", "assetNameHex", "quantity", "depositLovelace"], ["policyId", "assetNameHex", "quantity", "depositLovelace"], "payload.amount");
-  const policyId = hexF(amt.policyId, "payload.amount.policyId", 28);
+  // ADA is the empty policy id with the empty asset name; then quantity is lovelace and no deposit is locked.
+  const ada = amt.policyId === "" && amt.assetNameHex === "";
+  const policyId = ada ? "" : hexF(amt.policyId, "payload.amount.policyId", 28);
   const assetNameHex = amt.assetNameHex;
   if (!isHex(assetNameHex) || assetNameHex.length > 64) bad("invalid_envelope", "payload.amount.assetNameHex must be 0..32 bytes hex");
-  intStr(amt.quantity, "payload.amount.quantity", 1n, 2n ** 63n - 1n);
-  intStr(amt.depositLovelace, "payload.amount.depositLovelace", 1_000_000n, 100_000_000n);
+  intStr(amt.quantity, "payload.amount.quantity", ada ? MIN_ADA_INVOICE_LOVELACE : 1n, 2n ** 63n - 1n);
+  if (ada) intStr(amt.depositLovelace, "payload.amount.depositLovelace", 0n, 0n);
+  else intStr(amt.depositLovelace, "payload.amount.depositLovelace", 1_000_000n, 100_000_000n);
   const exp = Number(intStr(p.expiresAtMs, "payload.expiresAtMs", 0n, 2n ** 53n - 1n));
-  const unit = policyId + String(assetNameHex);
-  const fixture = (opts.fixtureAssets ?? true) && unit === (open ? OPEN_FIXTURE_UNIT : fixtureUnitForPayer(String(p.payer)));
-  if (!fixture && !(opts.allowedAssets ?? []).includes(unit)) bad("unsupported", `asset ${policyId}.${String(assetNameHex)} is not allowed`);
+  if (!ada) {
+    const unit = policyId + String(assetNameHex);
+    const fixture = (opts.fixtureAssets ?? true) && unit === (open ? OPEN_FIXTURE_UNIT : fixtureUnitForPayer(String(p.payer)));
+    if (!fixture && !(opts.allowedAssets ?? []).includes(unit)) bad("unsupported", `asset ${policyId}.${String(assetNameHex)} is not allowed`);
+  }
 
   const cond = obj(p.condition, ["type", "approver"], ["type"], "payload.condition");
   if (cond.type !== pin.condition) bad("unsupported", `program ${pin.id} enforces condition "${pin.condition}"`);
@@ -690,6 +730,9 @@ export interface PartnerInvoiceTerms {
   /** Your own id, 1-64 of [A-Za-z0-9._:-]. Signed as invoice.id; a retry with the same terms returns the same invoice. */
   externalRef: string;
   beneficiary: string;
+  /** "lovelace" (ADA), "fixture" (default: the Preprod INVOICE test token) or a token unit. */
+  asset?: string;
+  /** Lovelace for ADA (at least 2000000), otherwise whole tokens. */
   quantity: string;
   memo?: string;
   /** 10..43200, default 10080 (7 days). */
@@ -816,6 +859,7 @@ export async function signPartnerInvoice(signer: Signer, terms: PartnerInvoiceTe
     beneficiary: terms.beneficiary,
     ...(terms.payer ? { payer: terms.payer } : {}),
     invoiceId: terms.externalRef,
+    ...(terms.asset ? { asset: terms.asset } : {}),
     quantity: terms.quantity,
     expiresAtMs: (opts.nowMs ?? Date.now()) + minutes * 60_000,
     ...(terms.memo ? { memo: terms.memo } : {}),
