@@ -10,7 +10,7 @@ import { replies } from "@/lib/operator/replies";
 import { normalizePhone } from "@/lib/phone";
 import { errorText } from "@/lib/settlement/redact";
 import { isTestnetAddress, shortAddress } from "./address";
-import type { CreatePartnerInvoice, InvoiceState, InvoiceStateChanged, PartnerInvoice } from "./vendor/spawn-client";
+import type { InvoiceStateChanged, PartnerInvoiceResult, PartnerInvoiceTerms, WebhookState } from "./vendor/spawn-client";
 
 /**
  * Cardano invoices by text. The SPAWN runner (dialup.cash) does the Cardano work: it binds each invoice to
@@ -21,7 +21,7 @@ import type { CreatePartnerInvoice, InvoiceState, InvoiceStateChanged, PartnerIn
 
 /** What the operator needs from the runner: create one invoice. The vendored SPAWN SDK implements it. */
 export type CardanoInvoicer = {
-  create: (terms: CreatePartnerInvoice) => Promise<PartnerInvoice>;
+  create: (terms: PartnerInvoiceTerms) => Promise<PartnerInvoiceResult>;
 };
 
 /** Seven days, like escrow: long enough to pay, short enough that nothing waits forever. */
@@ -106,7 +106,7 @@ async function createCardanoInvoice(
     updatedAt: deps.now(),
   });
 
-  let created: PartnerInvoice;
+  let created: PartnerInvoiceResult;
   try {
     created = await deps.cardano.create({
       beneficiary,
@@ -136,7 +136,7 @@ async function createCardanoInvoice(
 }
 
 /** States after which nothing more happens to an invoice. */
-const FINAL: ReadonlySet<InvoiceState> = new Set(["completed_confirmed", "cancelled_confirmed", "expired_unfunded", "conflicted"]);
+const FINAL: ReadonlySet<string> = new Set<WebhookState>(["completed_confirmed", "cancelled_confirmed", "expired_unfunded", "conflicted"]);
 
 /**
  * One state change from the runner's webhook. Moves our copy at most once per state (the runner may
@@ -150,7 +150,7 @@ export async function applyCardanoEvent(
   const [row] = await deps.db.select().from(cardanoInvoices).where(eq(cardanoInvoices.id, event.externalRef)).limit(1);
   if (!row) return false;
   if (row.instanceId && row.instanceId !== event.instanceId) return false;
-  if (row.state === event.state || FINAL.has(row.state as InvoiceState)) return true;
+  if (row.state === event.state || FINAL.has(row.state)) return true;
 
   const moved = await deps.db
     .update(cardanoInvoices)

@@ -1,5 +1,5 @@
 import { applyCardanoEvent } from "@/lib/cardano/invoices";
-import { SpawnError, verifyWebhook } from "@/lib/cardano/vendor/spawn-client";
+import { verifyWebhook, WebhookVerificationError } from "@/lib/cardano/vendor/spawn-client";
 import { botDeps } from "@/lib/deps";
 import { env } from "@/lib/env";
 
@@ -23,8 +23,8 @@ export async function POST(req: Request): Promise<Response> {
       signature: req.headers.get("x-spawn-signature"),
     });
   } catch (e) {
-    if (e instanceof SpawnError) return Response.json({ error: e.code }, { status: e.status });
-    return Response.json({ error: "bad_event" }, { status: 400 });
+    if (e instanceof WebhookVerificationError) return Response.json({ error: e.message }, { status: 401 });
+    throw e;
   }
 
   if (event.event === "partner.usage_warning") {

@@ -1,6 +1,6 @@
 import type { BotDeps } from "@/lib/bot/types";
 import type { CardanoInvoicer } from "@/lib/cardano/invoices";
-import { createPartnerInvoice } from "@/lib/cardano/vendor/spawn-client";
+import { createPartnerInvoice, type Signer, signerFromSeed } from "@/lib/cardano/vendor/spawn-client";
 import { getDb } from "@/lib/db/client";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { type Env, env, rpcOverrides } from "@/lib/env";
@@ -51,11 +51,16 @@ function nameServices(e: Env): Partial<Record<Chain, NameService>> {
   return services;
 }
 
+/** The issuer key, imported once per isolate. */
+let signer: Promise<Signer> | undefined;
+
 /** Cardano invoices through the SPAWN runner, signed with Dial's own issuer key; off without the key. */
 function cardanoInvoicer(e: Env): CardanoInvoicer | undefined {
   const seedHex = e.CARDANO_ISSUER_SEED;
   if (!seedHex) return undefined;
-  return { create: (terms) => createPartnerInvoice({ baseUrl: e.CARDANO_RUNNER_URL, signer: { seedHex } }, terms) };
+  signer ??= signerFromSeed(seedHex.toLowerCase());
+  const loaded = signer;
+  return { create: async (terms) => createPartnerInvoice({ baseUrl: e.CARDANO_RUNNER_URL, signer: await loaded }, terms) };
 }
 
 export function botDeps(): BotDeps {

@@ -3,7 +3,15 @@ import { handleInbound } from "@/lib/bot/handle-inbound";
 import type { BotDeps } from "@/lib/bot/types";
 import { isTestnetAddress } from "@/lib/cardano/address";
 import { applyCardanoEvent, type CardanoInvoicer, getCardanoAddress, parseCardano } from "@/lib/cardano/invoices";
-import { type CreatePartnerInvoice, type InvoiceStateChanged, signWebhook, verifyWebhook } from "@/lib/cardano/vendor/spawn-client";
+import {
+  createPartnerInvoice,
+  generateSigner,
+  type InvoiceStateChanged,
+  type PartnerInvoiceTerms,
+  signWebhook,
+  verifyEnvelope,
+  verifyWebhook,
+} from "@/lib/cardano/vendor/spawn-client";
 import type { Db } from "@/lib/db/client";
 import { cardanoInvoices } from "@/lib/db/schema";
 import { findUserByPhone } from "@/lib/identity";
@@ -20,7 +28,7 @@ const PAY_URL = "https://dialup.cash/pay/0123456789abcdef0123456789abcdef";
 let db: Db;
 let deps: BotDeps;
 let sms: ReturnType<typeof smsSink>;
-let created: CreatePartnerInvoice[];
+let created: PartnerInvoiceTerms[];
 let k = 0;
 
 const fakeInvoicer = (fail = false): CardanoInvoicer => ({
@@ -31,6 +39,7 @@ const fakeInvoicer = (fail = false): CardanoInvoicer => ({
       instanceId: "0123456789abcdef0123456789abcdef",
       invoiceId: `inv-${terms.externalRef}`,
       state: "verified",
+      created: true,
       links: { url: PAY_URL, json: `${PAY_URL}.json`, qr: `${PAY_URL}/qr.svg`, og: `${PAY_URL}/og.png` },
     };
   },
@@ -163,10 +172,37 @@ describe("runner webhook events", () => {
     const body = JSON.stringify(event("ci_x", "completed_confirmed"));
     const ts = "1791633900";
     const sig = await signWebhook(secret, ts, body);
-    const now = 1791633900_000;
-    await expect(verifyWebhook({ secret, rawBody: body, timestamp: ts, signature: sig, now })).resolves.toMatchObject({ externalRef: "ci_x" });
-    await expect(verifyWebhook({ secret, rawBody: `${body} `, timestamp: ts, signature: sig, now })).rejects.toMatchObject({ code: "bad_signature" });
-    await expect(verifyWebhook({ secret, rawBody: body, timestamp: ts, signature: sig, now: now + 600_000 })).rejects.toMatchObject({ code: "stale_webhook" });
-    await expect(verifyWebhook({ secret, rawBody: body, timestamp: null, signature: sig, now })).rejects.toMatchObject({ code: "bad_signature" });
+    const nowSeconds = 1791633900;
+    await expect(verifyWebhook({ secret, rawBody: body, timestamp: ts, signature: sig, nowSeconds })).resolves.toMatchObject({ externalRef: "ci_x" });
+    await expect(verifyWebhook({ secret, rawBody: `${body} `, timestamp: ts, signature: sig, nowSeconds })).rejects.toThrow("does not match");
+    await expect(verifyWebhook({ secret, rawBody: body, timestamp: ts, signature: sig, nowSeconds: nowSeconds + 600 })).rejects.toThrow("replay window");
+    await expect(verifyWebhook({ secret, rawBody: body, timestamp: null, signature: sig, nowSeconds })).rejects.toThrow("x-spawn-timestamp");
+  });
+});
+
+describe("the vendored SPAWN SDK", () => {
+  it("signs an invoice from our terms that the runner's own envelope check accepts", async () => {
+    const signer = await generateSigner();
+    let sent: unknown;
+    const fakeRunner = async (_url: string, init?: RequestInit) => {
+      sent = JSON.parse(init?.body as string);
+      return Response.json({ instanceId: "0".repeat(32), invoiceId: "x", state: "verified", links: { url: PAY_URL, json: "", qr: "", og: "" } }, { status: 201 });
+    };
+    const result = await createPartnerInvoice(
+      { baseUrl: "https://dialup.cash", signer, fetch: fakeRunner },
+      { beneficiary: ADDR, quantity: "20", memo: "logo", expiresInMinutes: 10_080, externalRef: "ci_AbC-123_x" },
+    );
+    expect(result.created).toBe(true);
+    const envelope = (sent as { signedEnvelope: unknown }).signedEnvelope;
+    const verified = await verifyEnvelope(envelope, { fixtureAssets: true });
+    expect(verified.issuerPublicHex).toBe(signer.publicHex);
+    expect(verified.payload).toMatchObject({
+      beneficiary: ADDR,
+      amount: { quantity: "20" },
+      invoice: { id: "ci_AbC-123_x" },
+      memo: "logo",
+      program: { id: "dial.cardano.invoice-open/v1" },
+    });
+    expect(verified.payload.payer).toBeUndefined();
   });
 });
