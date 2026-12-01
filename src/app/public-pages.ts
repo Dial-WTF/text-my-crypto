@@ -9,6 +9,7 @@ export const PUBLIC_PAGES: readonly Page[] = [
   { path: "/how-it-works", changeFrequency: "weekly", priority: 0.8 },
   { path: "/agents", changeFrequency: "weekly", priority: 0.8 },
   { path: "/judges", changeFrequency: "weekly", priority: 0.7 },
+  { path: "/cardano", changeFrequency: "weekly", priority: 0.6 },
   { path: "/ledger", changeFrequency: "hourly", priority: 0.6 },
   { path: "/status", changeFrequency: "hourly", priority: 0.4 },
   { path: "/self-audit", changeFrequency: "weekly", priority: 0.6 },

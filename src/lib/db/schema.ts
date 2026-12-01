@@ -276,3 +276,63 @@ export type Contact = typeof contacts.$inferSelect;
 export type Passkey = typeof passkeys.$inferSelect;
 export type AgentKey = typeof agentKeys.$inferSelect;
 export type ActionPayment = typeof actionPayments.$inferSelect;
+
+/**
+ * The Cardano preprod address a member gets paid at for Cardano invoices. Dial holds no Cardano keys:
+ * invoices pay this address straight from the payer's wallet, through the SPAWN validator.
+ */
+export const cardanoAddresses = sqliteTable("cardano_addresses", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id),
+  address: text("address").notNull(),
+  updatedAt: ts("updated_at").notNull().default(now),
+});
+
+/** States the SPAWN runner reports (its webhook), plus our own "creating" and "failed" before it answered. */
+export const CARDANO_INVOICE_STATES = [
+  "creating",
+  "failed",
+  "verified",
+  "prepared",
+  "funding_submitted",
+  "funded_confirmed",
+  "execution_pending",
+  "execution_submitted",
+  "completed_confirmed",
+  "cancelled_confirmed",
+  "expired_unfunded",
+  "conflicted",
+] as const;
+
+/**
+ * A Cardano invoice texted to the operator. The SPAWN runner (dialup.cash) is the indexer: it watches the
+ * chain and pushes each state change to /api/cardano/webhook. This row is our copy, for texts and the ledger.
+ * The id is the externalRef inside the signed invoice.
+ */
+export const cardanoInvoices = sqliteTable(
+  "cardano_invoices",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    /** Who it was addressed to, when they're on Dial. The invoice itself is open: any wallet can pay. */
+    payerId: text("payer_id").references(() => users.id),
+    beneficiary: text("beneficiary").notNull(),
+    /** Whole units of the runner's test INVOICE asset. */
+    quantity: integer("quantity").notNull(),
+    memo: text("memo"),
+    state: text("state", { enum: CARDANO_INVOICE_STATES }).notNull().default("creating"),
+    instanceId: text("instance_id").unique(),
+    url: text("url"),
+    txHash: text("tx_hash"),
+    explorerUrl: text("explorer_url"),
+    error: text("error"),
+    createdAt: ts("created_at").notNull().default(now),
+    updatedAt: ts("updated_at").notNull().default(now),
+  },
+  (t) => [index("cardano_invoices_user").on(t.userId)],
+);
+
+export type CardanoInvoice = typeof cardanoInvoices.$inferSelect;

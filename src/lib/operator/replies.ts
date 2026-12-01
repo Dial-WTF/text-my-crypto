@@ -168,6 +168,27 @@ export const replies = {
   confirmSend: (amount: string, who: string, chain: string, note: string | null, code: string | null, link: string) =>
     `Send ${usdc(amount)} to ${who}${forNote(note)} on ${chain}? ${approveWith(code, link)}`,
   requestSent: (amount: string, who: string) => `Asked ${who} for ${amount}. I'll text you when they pay.`,
+  // Cardano invoices (dialup.cash, preprod). Amounts are whole test INVOICE tokens, not dollars.
+  cardanoOff: () => `Cardano invoices aren't switched on yet. Text INVOICE @name $5 to bill someone in USDC.`,
+  cardanoNeedAddress: () =>
+    `To get paid on Cardano, text CARDANO and your preprod wallet address (addr_test1…), then send the invoice again. Dial never holds Cardano funds: it pays your wallet directly.`,
+  cardanoAddressBad: () => `That isn't a Cardano preprod address. It starts with addr_test1. Copy it from Lace or Eternl set to Preprod.`,
+  cardanoAddressSaved: (short: string) =>
+    `Saved: Cardano invoices pay ${short}. Try INVOICE @name 20 FOR logo ON CARDANO.`,
+  cardanoBadAmount: () => `Cardano invoices are in whole test tokens, from 1 to 9999999.`,
+  cardanoSelf: () => `You can't invoice yourself. Who should pay?`,
+  cardanoFailed: () => `I couldn't create that Cardano invoice just now. Nothing was charged. Try again in a minute.`,
+  cardanoInvoiceReady: (qty: number, note: string | null, who: string | null, link: string, texted: boolean) =>
+    `Cardano invoice for ${qty} test INVOICE${forNote(note)} is ready. ` +
+    (texted && who ? `I texted ${who} the link. ` : who ? `Send ${who} this link: ` : `Share this link: `) +
+    `${link} Any Cardano wallet on preprod can pay it, and I'll text you when it settles.`,
+  cardanoInvoiceToPayer: (from: string, qty: number, note: string | null, link: string) =>
+    `${from} sent you a Cardano invoice for ${qty} test INVOICE${forNote(note)}. Pay with Lace or Eternl on preprod: ${link}`,
+  cardanoPaid: (qty: number, note: string | null, who: string | null, link: string) =>
+    `${who ? `${who} paid` : "Paid:"} your Cardano invoice for ${qty} test INVOICE${forNote(note)}. It's in your wallet. Receipt: ${link}`,
+  cardanoRefunded: (qty: number, note: string | null) =>
+    `Your Cardano invoice for ${qty} test INVOICE${forNote(note)} expired after it was paid, so the payment went back to the payer.`,
+  cardanoExpired: (qty: number, note: string | null) => `Your Cardano invoice for ${qty} test INVOICE${forNote(note)} expired unpaid.`,
   invoiceSent: (amount: string, who: string, link: string) => `Invoice for ${amount} sent to ${who}. Track it: ${link}`,
   payRequest: (from: string, amount: string, note: string | null, code: string | null, link: string) =>
     code

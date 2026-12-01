@@ -37,6 +37,11 @@ ${settlesOn(chains)
   .map((c) => `- ${c.name}: ${c.statusLabel}. ${c.role}. ${s.url}${c.href}`)
   .join("\n")}
 
+## Cardano invoices
+- By text: "cardano addr_test1…" saves the preprod address you get paid at; "invoice @name 20 for logo on cardano" makes an open invoice any preprod wallet can pay, in whole test INVOICE tokens.
+- The operator signs the terms with its own issuer key; the SPAWN runner (https://dialup.cash) binds them to an Aiken validator, indexes the chain and posts each state change back by signed webhook. Dial holds no Cardano keys or funds.
+- Page: ${s.url}/cardano · Runner: https://dialup.cash/llms.txt
+
 ## Limits
 ${limitItems(now.limits, now.network)
   .map((l) => `- ${l.value}: ${l.label}`)

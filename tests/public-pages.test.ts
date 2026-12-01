@@ -14,6 +14,7 @@ describe("sitemapEntries", () => {
       "https://dial.example/how-it-works",
       "https://dial.example/agents",
       "https://dial.example/judges",
+      "https://dial.example/cardano",
       "https://dial.example/ledger",
       "https://dial.example/status",
       "https://dial.example/self-audit",
